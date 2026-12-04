@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,13 +23,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Equalizer
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -76,13 +78,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.audio.OnlineTrackResult
+import com.example.data.model.ConnectionPreference
 import com.example.data.model.EqualizerPreset
 import com.example.data.model.LibrarySortMode
 import com.example.data.model.PlaylistWithTracks
 import com.example.data.model.TrackEntity
 import com.example.data.prefs.MusicSettings
+import com.example.ui.components.OnlineTrackRow
 import com.example.ui.components.PlaylistArtwork
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
@@ -104,7 +110,8 @@ fun LibraryTabScreen(
     onOpenFavorites: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onCreatePlaylist: (String) -> Unit,
-    onImportAudio: () -> Unit,
+    onImportAudioFiles: () -> Unit,
+    onImportAudioFolder: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectSortMode: (LibrarySortMode) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
@@ -134,19 +141,26 @@ fun LibraryTabScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Pustaka",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Column {
+                    Text(
+                        text = "PENYIMPANAN OFFLINE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Pustaka",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(
-                        onClick = onImportAudio,
+                        onClick = onImportAudioFiles,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("library_import_btn")
                     ) {
-                        Icon(Icons.Filled.FolderOpen, contentDescription = "Impor Musik Perangkat")
+                        Icon(Icons.Filled.AudioFile, contentDescription = "Impor File Musik")
                     }
                     IconButton(
                         onClick = onOpenSettings,
@@ -191,12 +205,24 @@ fun LibraryTabScreen(
                         modifier = Modifier.padding(start = 56.dp)
                     )
                     LibraryGroupRow(
-                        icon = Icons.Filled.FolderOpen,
+                        icon = Icons.Filled.AudioFile,
                         iconTint = MaterialTheme.colorScheme.tertiary,
-                        title = "Impor Audio dari Perangkat",
-                        badge = "MP3/FLAC",
-                        onClick = onImportAudio,
+                        title = "Impor File Audio (MP3/FLAC/M4A)",
+                        badge = "Pilih File",
+                        onClick = onImportAudioFiles,
                         testTag = "lib_row_import"
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(start = 56.dp)
+                    )
+                    LibraryGroupRow(
+                        icon = Icons.Filled.FolderOpen,
+                        iconTint = Color(0xFF30D158),
+                        title = "Pindai Folder Musik Lokal",
+                        badge = "Folder",
+                        onClick = onImportAudioFolder,
+                        testTag = "lib_row_import_folder"
                     )
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant,
@@ -265,7 +291,7 @@ fun LibraryTabScreen(
         // All Songs Header + Play/Shuffle + Sort Chips
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Semua Lagu (${tracks.size})", style = MaterialTheme.typography.titleLarge)
+                Text("Semua Lagu Lokal (${tracks.size})", style = MaterialTheme.typography.titleLarge)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -330,7 +356,7 @@ fun LibraryTabScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("Pustaka masih kosong", style = MaterialTheme.typography.titleMedium)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Button(onClick = onImportAudio) { Text("Impor Musik") }
+                        Button(onClick = onImportAudioFiles) { Text("Impor Musik") }
                     }
                 }
             }
@@ -345,7 +371,8 @@ fun LibraryTabScreen(
                     onToggleFavorite = { onToggleFavorite(track) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
-                    onDeleteTrack = { onDeleteTrack(track) }
+                    onDeleteTrack = { onDeleteTrack(track) },
+                    allowDeleteAction = !track.isCurated
                 )
             }
         }
@@ -423,7 +450,12 @@ private fun LibraryGroupRow(
 @Composable
 fun SearchTabScreen(
     allTracks: List<TrackEntity>,
-    searchResults: List<TrackEntity>,
+    localSearchResults: List<TrackEntity>,
+    onlineSearchResults: List<OnlineTrackResult>,
+    isSearchingOnline: Boolean,
+    isOnlineMode: Boolean,
+    resolvingOnlineId: String?,
+    downloadingOnlineId: String?,
     query: String,
     selectedGenre: String?,
     currentTrack: TrackEntity?,
@@ -431,8 +463,11 @@ fun SearchTabScreen(
     showLosslessBadges: Boolean,
     hasMiniPlayer: Boolean,
     onQueryChange: (String) -> Unit,
+    onSearchOnlineNow: (String) -> Unit,
     onSelectGenre: (String?) -> Unit,
-    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
+    onPlayLocalTrack: (TrackEntity, List<TrackEntity>) -> Unit,
+    onPlayOnlineTrack: (OnlineTrackResult) -> Unit,
+    onDownloadOnlineTrack: (OnlineTrackResult) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit
@@ -443,6 +478,10 @@ fun SearchTabScreen(
         }
     }
 
+    val offlineIds = remember(allTracks) {
+        allTracks.map { it.id }.toSet()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -450,17 +489,26 @@ fun SearchTabScreen(
     ) {
         Spacer(modifier = Modifier.height(14.dp))
         Text(
+            text = if (isOnlineMode) "YOUTUBE & PUSTAKA LOKAL" else "CARI OFFLINE LOKAL",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
             text = "Cari",
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        // iOS Pill Search Input
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            placeholder = { Text("Artis, lagu, album, atau genre") },
+            placeholder = {
+                Text(
+                    if (isOnlineMode) "Cari lagu, artis, atau tempel link YouTube"
+                    else "Cari lagu, artis, atau album lokal"
+                )
+            },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty() || selectedGenre != null) {
@@ -473,6 +521,8 @@ fun SearchTabScreen(
                 }
             },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearchOnlineNow(query) }),
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -554,34 +604,87 @@ fun SearchTabScreen(
                     }
                 }
             }
-        } else if (searchResults.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Tidak ada lagu yang cocok dengan pencarian Anda.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = if (hasMiniPlayer) 104.dp else 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(searchResults, key = { "sr_${it.id}" }) { track ->
-                    TrackListRow(
-                        track = track,
-                        isCurrent = currentTrack?.id == track.id,
-                        isPlaying = isPlaying,
-                        showLosslessBadge = showLosslessBadges,
-                        onPlay = { onPlayTrack(track, searchResults) },
-                        onToggleFavorite = { onToggleFavorite(track) },
-                        onPlayNext = { onPlayNext(track) },
-                        onAddToPlaylist = { onAddToPlaylist(track) }
-                    )
+                if (isOnlineMode && selectedGenre == null && query.trim().length >= 2) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Hasil YouTube & Streaming", style = MaterialTheme.typography.titleMedium)
+                            if (isSearchingOnline) {
+                                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    if (!isSearchingOnline && onlineSearchResults.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Tidak ditemukan hasil online untuk \"$query\".",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+                    } else {
+                        items(onlineSearchResults, key = { "on_sr_${it.id}" }) { candidate ->
+                            val offlineId = "offline_${candidate.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
+                            OnlineTrackRow(
+                                track = candidate,
+                                isResolving = resolvingOnlineId == candidate.id,
+                                isDownloading = downloadingOnlineId == candidate.id,
+                                isAlreadyOffline = offlineId in offlineIds,
+                                onPlay = { onPlayOnlineTrack(candidate) },
+                                onDownloadOffline = { onDownloadOnlineTrack(candidate) }
+                            )
+                        }
+                    }
+                }
+
+                if (localSearchResults.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Pustaka Lokal (${localSearchResults.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                        )
+                    }
+                    items(localSearchResults, key = { "sr_${it.id}" }) { track ->
+                        TrackListRow(
+                            track = track,
+                            isCurrent = currentTrack?.id == track.id,
+                            isPlaying = isPlaying,
+                            showLosslessBadge = showLosslessBadges,
+                            onPlay = { onPlayLocalTrack(track, localSearchResults) },
+                            onToggleFavorite = { onToggleFavorite(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToPlaylist = { onAddToPlaylist(track) }
+                        )
+                    }
+                } else if (!isOnlineMode || selectedGenre != null) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Tidak ada lagu lokal yang cocok.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -719,7 +822,9 @@ fun PlaylistDetailScreen(
                         onToggleFavorite = { onToggleFavorite(track) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
-                        onDeleteTrack = { onRemoveFromPlaylist(track.id) }
+                        onDeleteTrack = { onRemoveFromPlaylist(track.id) },
+                        allowDeleteAction = true,
+                        deleteActionLabel = "Hapus dari Playlist"
                     )
                 }
             }
@@ -827,10 +932,12 @@ fun FavoritesScreen(
 @Composable
 fun MusicSettingsScreen(
     settings: MusicSettings,
+    isNetworkConnected: Boolean,
     onBack: () -> Unit,
     onSelectTheme: (MusicThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onSelectAccent: (MusicAccentPreset) -> Unit,
+    onSelectConnectionPref: (ConnectionPreference) -> Unit,
     onToggleLosslessBadges: (Boolean) -> Unit,
     onToggleHaptics: (Boolean) -> Unit
 ) {
@@ -855,6 +962,38 @@ fun MusicSettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Mode Koneksi (Online & Offline)", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (isNetworkConnected) "Status jaringan: Terhubung ke Internet"
+                            else "Status jaringan: Tidak ada koneksi internet",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            ConnectionPreference.entries.forEachIndexed { idx, pref ->
+                                SegmentedButton(
+                                    selected = settings.connectionPreference == pref,
+                                    onClick = { onSelectConnectionPref(pref) },
+                                    shape = SegmentedButtonDefaults.itemShape(idx, ConnectionPreference.entries.size)
+                                ) {
+                                    Text(pref.label)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 Surface(
                     shape = RoundedCornerShape(22.dp),

@@ -1,10 +1,12 @@
 package com.example
 
+import com.example.data.audio.OnlineMusicService
 import com.example.data.model.EqualizerPreset
 import com.example.data.model.LyricLine
 import com.example.data.model.LyricsCodec
 import com.example.ui.util.Formatters
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,5 +39,26 @@ class ExampleUnitTest {
         EqualizerPreset.entries.forEach { preset ->
             assertTrue("${preset.name} must have 5 bands", preset.bandsMb.size == 5)
         }
+    }
+
+    @Test
+    fun onlineMusicService_extractsYoutubeVideoIdsAccurately() {
+        assertEquals(
+            "dQw4w9WgXcQ",
+            OnlineMusicService.extractYoutubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            OnlineMusicService.extractYoutubeVideoId("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            OnlineMusicService.extractYoutubeVideoId("https://youtu.be/dQw4w9WgXcQ?si=xyz")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            OnlineMusicService.extractYoutubeVideoId("https://www.youtube.com/shorts/dQw4w9WgXcQ")
+        )
+        assertNull(OnlineMusicService.extractYoutubeVideoId("Lagu Pop Indonesia Terbaik"))
     }
 }

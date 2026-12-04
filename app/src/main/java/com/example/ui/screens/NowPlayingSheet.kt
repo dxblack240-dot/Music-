@@ -1056,12 +1056,21 @@ fun EqualizerBottomSheetContent(
         Spacer(modifier = Modifier.height(14.dp))
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(EqualizerPreset.entries) { preset ->
+            items(EqualizerPreset.entries.filter { it != EqualizerPreset.CUSTOM }) { preset ->
                 FilterChip(
                     selected = settings.eqPreset == preset,
                     onClick = { onSelectPreset(preset) },
                     label = { Text(preset.label) }
                 )
+            }
+            if (settings.eqPreset == EqualizerPreset.CUSTOM) {
+                item {
+                    FilterChip(
+                        selected = true,
+                        onClick = {},
+                        label = { Text("Kustom") }
+                    )
+                }
             }
         }
 
@@ -1122,5 +1131,104 @@ fun EqualizerBottomSheetContent(
             )
         }
         Spacer(modifier = Modifier.height(22.dp))
+    }
+}
+
+@Composable
+fun YouTubeEmbedPlayerSheet(
+    candidate: com.example.data.audio.OnlineTrackResult,
+    onDismiss: () -> Unit,
+    onOpenInYoutubeApp: () -> Unit
+) {
+    val videoId = candidate.youtubeVideoId ?: return
+    val embedHtml = remember(videoId) {
+        """
+        <!DOCTYPE html>
+        <html>
+        <body style="margin:0;background:#0A0A0F;display:flex;align-items:center;justify-content:center;height:100vh;">
+        <iframe width="100%" height="100%"
+            src="https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
+            frameborder="0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowfullscreen>
+        </iframe>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = candidate.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${candidate.artist} • YouTube Player",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Filled.Close, contentDescription = "Tutup")
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF0A0A0F),
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(18.dp))
+        ) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    android.webkit.WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        webChromeClient = android.webkit.WebChromeClient()
+                        loadDataWithBaseURL("https://www.youtube.com", embedHtml, "text/html", "utf-8", null)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenInYoutubeApp)
+        ) {
+            Box(
+                modifier = Modifier.padding(vertical = 13.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Buka di YouTube / YouTube Music",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
     }
 }

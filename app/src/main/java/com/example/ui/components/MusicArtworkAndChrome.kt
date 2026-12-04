@@ -33,15 +33,20 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.audio.OnlineTrackResult
 import com.example.data.model.TrackEntity
 import com.example.ui.util.Formatters
 
@@ -154,6 +160,49 @@ fun PlaylistArtwork(
 }
 
 @Composable
+fun ConnectionStatusPill(
+    isOnline: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dotColor = if (isOnline) Color(0xFF30D158) else Color(0xFFFF9F0A)
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("connection_mode_pill")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Icon(
+                imageVector = if (isOnline) Icons.Filled.Wifi else Icons.Filled.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (isOnline) "Online" else "Offline",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
 fun AnimatedMiniEqualizer(
     isPlaying: Boolean,
     tint: Color = MaterialTheme.colorScheme.primary,
@@ -209,6 +258,8 @@ fun TrackListRow(
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onDeleteTrack: (() -> Unit)? = null,
+    allowDeleteAction: Boolean = !track.isCurated,
+    deleteActionLabel: String = "Hapus dari Pustaka",
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -263,6 +314,14 @@ fun TrackListRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (track.isOfflineAvailable) {
+                    Icon(
+                        imageVector = Icons.Filled.OfflinePin,
+                        contentDescription = "Tersedia Offline",
+                        tint = Color(0xFF30D158),
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodySmall,
@@ -353,10 +412,10 @@ fun TrackListRow(
                         onToggleFavorite()
                     }
                 )
-                if (onDeleteTrack != null && !track.isCurated) {
+                if (onDeleteTrack != null && allowDeleteAction) {
                     HorizontalDivider()
                     DropdownMenuItem(
-                        text = { Text("Hapus dari Pustaka", color = MaterialTheme.colorScheme.error) },
+                        text = { Text(deleteActionLabel, color = MaterialTheme.colorScheme.error) },
                         leadingIcon = {
                             Icon(
                                 Icons.Outlined.DeleteOutline,
@@ -368,6 +427,136 @@ fun TrackListRow(
                             menuExpanded = false
                             onDeleteTrack()
                         }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OnlineTrackRow(
+    track: OnlineTrackResult,
+    isResolving: Boolean,
+    isDownloading: Boolean,
+    isAlreadyOffline: Boolean,
+    onPlay: () -> Unit,
+    onDownloadOffline: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val badgeColor = when {
+        track.youtubeVideoId != null -> Color(0xFFFA2D48)
+        track.sourceLabel.contains("Streaming", true) -> Color(0xFF5E5CE6)
+        else -> MaterialTheme.colorScheme.tertiary
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = !isResolving, onClick = onPlay)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            if (track.artworkUrl != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(track.artworkUrl).crossfade(true).build(),
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (isResolving) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = badgeColor.copy(alpha = 0.18f)
+                ) {
+                    Text(
+                        text = track.sourceLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                    )
+                }
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Text(
+            text = Formatters.formatDuration(track.durationMs),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+
+        if (isAlreadyOffline) {
+            IconButton(
+                onClick = {},
+                enabled = false,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.OfflinePin,
+                    contentDescription = "Sudah Tersimpan Offline",
+                    tint = Color(0xFF30D158)
+                )
+            }
+        } else if (track.canDownloadOffline) {
+            IconButton(
+                onClick = onDownloadOffline,
+                enabled = !isDownloading,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
+                if (isDownloading) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = "Simpan untuk Offline",
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }

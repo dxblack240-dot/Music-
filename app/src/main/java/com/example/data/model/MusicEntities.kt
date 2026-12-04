@@ -27,7 +27,10 @@ data class TrackEntity(
     val lyricsJson: String = "[]",
     val dominantColorArgb: Long = 0xFFFA2D48,
     val secondaryColorArgb: Long = 0xFF3E1E68,
-    val isCurated: Boolean = false
+    val isCurated: Boolean = false,
+    val sourceType: String = "LOCAL", // LOCAL, YOUTUBE, STREAMING
+    val externalVideoId: String? = null,
+    val isOfflineAvailable: Boolean = true
 )
 
 @Entity(tableName = "playlists")

@@ -4,8 +4,11 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.audio.AmbientTrackSynth
 import com.example.data.audio.AudioMetadataImporter
+import com.example.data.audio.OnlineMusicService
+import com.example.data.audio.OnlineTrackResult
 import com.example.data.audio.SynthRecipe
 import com.example.data.local.MusicDao
+import com.example.data.model.ConnectionPreference
 import com.example.data.model.EqualizerPreset
 import com.example.data.model.LibrarySortMode
 import com.example.data.model.LyricLine
@@ -288,7 +291,9 @@ class MusicRepository(
                 lyricsJson = LyricsCodec.encode(spec.lyrics),
                 dominantColorArgb = spec.primaryColor,
                 secondaryColorArgb = spec.secondaryColor,
-                isCurated = true
+                isCurated = true,
+                sourceType = "LOCAL",
+                isOfflineAvailable = true
             )
         }
 
@@ -356,6 +361,32 @@ class MusicRepository(
         imported
     }
 
+    suspend fun importFolderTree(treeUri: Uri): Result<List<TrackEntity>> = runCatching {
+        val imported = AudioMetadataImporter.importFolderTree(context, treeUri)
+        if (imported.isNotEmpty()) {
+            dao.insertTracks(imported)
+        }
+        imported
+    }
+
+    suspend fun fetchTrendingOnlineMusic(): List<OnlineTrackResult> =
+        OnlineMusicService.fetchTrendingOnlineMusic()
+
+    suspend fun searchOnlineMusic(query: String): List<OnlineTrackResult> =
+        OnlineMusicService.searchOnlineMusic(query)
+
+    suspend fun resolveYoutubeAudioStream(videoId: String): String? =
+        OnlineMusicService.resolveYoutubeAudioStream(videoId)
+
+    suspend fun downloadOnlineTrackOffline(candidate: OnlineTrackResult): Result<TrackEntity> = runCatching {
+        val streamUrl = candidate.directStreamUrl
+            ?: candidate.youtubeVideoId?.let { OnlineMusicService.resolveYoutubeAudioStream(it) }
+            ?: error("Stream audio langsung belum tersedia untuk lagu ini. Gunakan pemutar YouTube Online.")
+        val offlineTrack = OnlineMusicService.downloadTrackForOffline(context, candidate, streamUrl).getOrThrow()
+        dao.insertTrack(offlineTrack)
+        offlineTrack
+    }
+
     suspend fun toggleFavorite(trackId: String, favorite: Boolean) {
         dao.setFavorite(trackId, favorite)
     }
@@ -409,6 +440,7 @@ class MusicRepository(
     suspend fun setBassBoostStrength(strength: Int) = prefs.setBassBoostStrength(strength)
     suspend fun setPlaybackSpeed(speed: Float) = prefs.setPlaybackSpeed(speed)
     suspend fun setSortMode(mode: LibrarySortMode) = prefs.setSortMode(mode)
+    suspend fun setConnectionPreference(pref: ConnectionPreference) = prefs.setConnectionPreference(pref)
     suspend fun setShowLosslessBadges(enabled: Boolean) = prefs.setShowLosslessBadges(enabled)
     suspend fun setHapticsEnabled(enabled: Boolean) = prefs.setHapticsEnabled(enabled)
 

@@ -9,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -19,7 +18,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,8 +33,10 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -53,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,6 +76,7 @@ import com.example.ui.screens.MusicSettingsScreen
 import com.example.ui.screens.NowPlayingSheet
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.SearchTabScreen
+import com.example.ui.screens.YouTubeEmbedPlayerSheet
 import com.example.ui.theme.AuraMusicTheme
 
 class MainActivity : ComponentActivity() {
@@ -87,7 +89,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val viewModel: MusicViewModel = viewModel(
-                factory = MusicViewModel.factory(app.repository, app.playerController)
+                factory = MusicViewModel.factory(
+                    app.repository,
+                    app.playerController,
+                    app.networkMonitor,
+                    app.playbackErrors
+                )
             )
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
@@ -105,11 +112,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuraMusicApp(
     viewModel: MusicViewModel,
     incomingAudioUri: Uri?
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -120,9 +129,19 @@ private fun AuraMusicApp(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
+    val isNetworkConnected by viewModel.isNetworkConnected.collectAsStateWithLifecycle()
+    val isOnlineMode by viewModel.isOnlineMode.collectAsStateWithLifecycle()
+    val onlineTrending by viewModel.onlineTrending.collectAsStateWithLifecycle()
+    val isLoadingOnlineTrending by viewModel.isLoadingOnlineTrending.collectAsStateWithLifecycle()
+    val onlineSearchResults by viewModel.onlineSearchResults.collectAsStateWithLifecycle()
+    val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
+    val resolvingOnlineId by viewModel.resolvingOnlineId.collectAsStateWithLifecycle()
+    val downloadingOnlineId by viewModel.downloadingOnlineId.collectAsStateWithLifecycle()
+    val youtubeEmbedCandidate by viewModel.youtubeEmbedPlayerCandidate.collectAsStateWithLifecycle()
+
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedGenre by viewModel.selectedGenreFilter.collectAsStateWithLifecycle()
-    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val localSearchResults by viewModel.searchResults.collectAsStateWithLifecycle()
 
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -149,8 +168,20 @@ private fun AuraMusicApp(
         }
     }
 
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.importLocalFolderTree(treeUri)
+        }
+    }
+
     val launchAudioImport: () -> Unit = {
         audioPickerLauncher.launch(arrayOf("audio/*"))
+    }
+
+    val launchFolderImport: () -> Unit = {
+        folderPickerLauncher.launch(null)
     }
 
     LaunchedEffect(incomingAudioUri) {
@@ -250,8 +281,10 @@ private fun AuraMusicApp(
                                             playlists = playlists,
                                             currentTrack = currentTrack,
                                             isPlaying = isPlaying,
+                                            isOnlineMode = isOnlineMode,
                                             showLosslessBadges = settings.showLosslessBadges,
                                             hasMiniPlayer = currentTrack != null,
+                                            onToggleConnectionMode = viewModel::toggleConnectionModeQuick,
                                             onPlayTrack = { track, list -> viewModel.playTrack(track, list) },
                                             onPlayList = { list, shuffle -> viewModel.playList(list, shuffle) },
                                             onOpenPlaylist = { pid ->
@@ -266,15 +299,19 @@ private fun AuraMusicApp(
 
                                         1 -> ExploreTabScreen(
                                             allTracks = allTracks,
-                                            playlists = playlists,
+                                            onlineTrending = onlineTrending,
+                                            isLoadingTrending = isLoadingOnlineTrending,
+                                            isOnlineMode = isOnlineMode,
+                                            resolvingOnlineId = resolvingOnlineId,
+                                            downloadingOnlineId = downloadingOnlineId,
                                             currentTrack = currentTrack,
                                             isPlaying = isPlaying,
                                             showLosslessBadges = settings.showLosslessBadges,
                                             hasMiniPlayer = currentTrack != null,
+                                            onRefreshOnline = { viewModel.loadOnlineTrending(force = true) },
+                                            onPlayOnlineTrack = viewModel::playOnlineResult,
+                                            onDownloadOnlineTrack = viewModel::downloadOnlineTrackOffline,
                                             onPlayTrack = { track, list -> viewModel.playTrack(track, list) },
-                                            onOpenPlaylist = { pid ->
-                                                navController.navigate(MusicRoute.PlaylistDetail(pid))
-                                            },
                                             onExploreGenre = { genre ->
                                                 viewModel.selectGenreFilter(genre)
                                                 selectedTabIndex = 3
@@ -299,7 +336,8 @@ private fun AuraMusicApp(
                                                 navController.navigate(MusicRoute.PlaylistDetail(pid))
                                             },
                                             onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
-                                            onImportAudio = launchAudioImport,
+                                            onImportAudioFiles = launchAudioImport,
+                                            onImportAudioFolder = launchFolderImport,
                                             onOpenSettings = { navController.navigate(MusicRoute.Settings) },
                                             onSelectSortMode = viewModel::setSortMode,
                                             onToggleFavorite = viewModel::toggleFavorite,
@@ -313,7 +351,12 @@ private fun AuraMusicApp(
 
                                         else -> SearchTabScreen(
                                             allTracks = allTracks,
-                                            searchResults = searchResults,
+                                            localSearchResults = localSearchResults,
+                                            onlineSearchResults = onlineSearchResults,
+                                            isSearchingOnline = isSearchingOnline,
+                                            isOnlineMode = isOnlineMode,
+                                            resolvingOnlineId = resolvingOnlineId,
+                                            downloadingOnlineId = downloadingOnlineId,
                                             query = searchQuery,
                                             selectedGenre = selectedGenre,
                                             currentTrack = currentTrack,
@@ -321,8 +364,11 @@ private fun AuraMusicApp(
                                             showLosslessBadges = settings.showLosslessBadges,
                                             hasMiniPlayer = currentTrack != null,
                                             onQueryChange = viewModel::updateSearchQuery,
+                                            onSearchOnlineNow = viewModel::searchOnlineNow,
                                             onSelectGenre = viewModel::selectGenreFilter,
-                                            onPlayTrack = { track, list -> viewModel.playTrack(track, list) },
+                                            onPlayLocalTrack = { track, list -> viewModel.playTrack(track, list) },
+                                            onPlayOnlineTrack = viewModel::playOnlineResult,
+                                            onDownloadOnlineTrack = viewModel::downloadOnlineTrackOffline,
                                             onToggleFavorite = viewModel::toggleFavorite,
                                             onPlayNext = viewModel::playNext,
                                             onAddToPlaylist = { playlistDialogTrack = it }
@@ -376,10 +422,12 @@ private fun AuraMusicApp(
                             composable<MusicRoute.Settings> {
                                 MusicSettingsScreen(
                                     settings = settings,
+                                    isNetworkConnected = isNetworkConnected,
                                     onBack = { navController.popBackStack() },
                                     onSelectTheme = viewModel::setThemeMode,
                                     onToggleDynamicColor = viewModel::setDynamicColor,
                                     onSelectAccent = viewModel::setAccentPreset,
+                                    onSelectConnectionPref = viewModel::setConnectionPreference,
                                     onToggleLosslessBadges = viewModel::setShowLosslessBadges,
                                     onToggleHaptics = viewModel::setHapticsEnabled
                                 )
@@ -413,7 +461,7 @@ private fun AuraMusicApp(
             }
 
             // Full-Screen iOS-Inspired Now Playing Overlay
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showNowPlaying && currentTrack != null,
                 enter = slideInVertically(
                     animationSpec = tween(320, easing = FastOutSlowInEasing),
@@ -458,6 +506,24 @@ private fun AuraMusicApp(
                     )
                 }
             }
+        }
+    }
+
+    // Integrated YouTube Player Fallback Sheet
+    youtubeEmbedCandidate?.let { candidate ->
+        ModalBottomSheet(
+            onDismissRequest = viewModel::dismissYoutubeEmbedPlayer,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            YouTubeEmbedPlayerSheet(
+                candidate = candidate,
+                onDismiss = viewModel::dismissYoutubeEmbedPlayer,
+                onOpenInYoutubeApp = {
+                    val vid = candidate.youtubeVideoId ?: return@YouTubeEmbedPlayerSheet
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=$vid"))
+                    runCatching { context.startActivity(intent) }
+                }
+            )
         }
     }
 

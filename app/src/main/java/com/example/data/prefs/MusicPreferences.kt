@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.ConnectionPreference
 import com.example.data.model.EqualizerPreset
 import com.example.data.model.LibrarySortMode
 import com.example.ui.theme.MusicAccentPreset
@@ -25,6 +26,7 @@ data class MusicSettings(
     val bassBoostStrength: Int = 220,
     val playbackSpeed: Float = 1.0f,
     val sortMode: LibrarySortMode = LibrarySortMode.RECENT,
+    val connectionPreference: ConnectionPreference = ConnectionPreference.AUTO,
     val showLosslessBadges: Boolean = true,
     val hapticsEnabled: Boolean = true
 )
@@ -39,6 +41,7 @@ class MusicPreferences(private val context: Context) {
         val BASS_BOOST = intPreferencesKey("bass_boost")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val SORT_MODE = stringPreferencesKey("sort_mode")
+        val CONNECTION_PREF = stringPreferencesKey("connection_pref")
         val LOSSLESS_BADGES = booleanPreferencesKey("lossless_badges")
         val HAPTICS = booleanPreferencesKey("haptics")
     }
@@ -66,6 +69,10 @@ class MusicPreferences(private val context: Context) {
             runCatching { LibrarySortMode.valueOf(it) }.getOrNull()
         } ?: LibrarySortMode.RECENT
 
+        val connPref = prefs[Keys.CONNECTION_PREF]?.let {
+            runCatching { ConnectionPreference.valueOf(it) }.getOrNull()
+        } ?: ConnectionPreference.AUTO
+
         MusicSettings(
             themeMode = theme,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
@@ -75,6 +82,7 @@ class MusicPreferences(private val context: Context) {
             bassBoostStrength = (prefs[Keys.BASS_BOOST] ?: 220).coerceIn(0, 1000),
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.75f, 1.5f),
             sortMode = sortMode,
+            connectionPreference = connPref,
             showLosslessBadges = prefs[Keys.LOSSLESS_BADGES] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS] ?: true
         )
@@ -101,6 +109,7 @@ class MusicPreferences(private val context: Context) {
 
     suspend fun setCustomEqBands(bandsMb: List<Int>) {
         context.musicDataStore.edit {
+            it[Keys.EQ_PRESET] = EqualizerPreset.CUSTOM.name
             it[Keys.EQ_BANDS_CSV] = bandsMb.joinToString(",")
         }
     }
@@ -115,6 +124,10 @@ class MusicPreferences(private val context: Context) {
 
     suspend fun setSortMode(mode: LibrarySortMode) {
         context.musicDataStore.edit { it[Keys.SORT_MODE] = mode.name }
+    }
+
+    suspend fun setConnectionPreference(pref: ConnectionPreference) {
+        context.musicDataStore.edit { it[Keys.CONNECTION_PREF] = pref.name }
     }
 
     suspend fun setShowLosslessBadges(enabled: Boolean) {

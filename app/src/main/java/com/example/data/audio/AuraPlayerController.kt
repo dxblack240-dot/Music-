@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,13 +23,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
 class AuraPlayerController(
     context: Context,
-    private val onTrackStarted: (TrackEntity) -> Unit
+    private val onTrackStarted: (TrackEntity) -> Unit,
+    private val onPlaybackError: (TrackEntity?, String) -> Unit = { _, _ -> }
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -107,7 +108,11 @@ class AuraPlayerController(
                     _durationMs.value = exoPlayer.duration.takeIf { it > 0 } ?: track.durationMs
                     onTrackStarted(track)
                 }
-                if (_sleepAfterCurrentTrack.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                if (
+                    _sleepAfterCurrentTrack.value &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                ) {
                     _sleepAfterCurrentTrack.value = false
                     exoPlayer.pause()
                 }
@@ -121,7 +126,16 @@ class AuraPlayerController(
                 } else if (playbackState == Player.STATE_ENDED) {
                     _isPlaying.value = false
                     stopTicker()
+                    if (_sleepAfterCurrentTrack.value) {
+                        _sleepAfterCurrentTrack.value = false
+                    }
                 }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _isPlaying.value = false
+                stopTicker()
+                onPlaybackError(_currentTrack.value, error.localizedMessage ?: "Gagal memutar audio")
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -160,11 +174,17 @@ class AuraPlayerController(
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
         } else {
-            if (exoPlayer.playbackState == Player.STATE_IDLE) {
-                exoPlayer.prepare()
+            when (exoPlayer.playbackState) {
+                Player.STATE_IDLE -> exoPlayer.prepare()
+                Player.STATE_ENDED -> exoPlayer.seekTo(0, 0L)
+                else -> Unit
             }
             exoPlayer.play()
         }
+    }
+
+    fun pause() {
+        if (exoPlayer.isPlaying) exoPlayer.pause()
     }
 
     fun skipNext() {
@@ -174,6 +194,7 @@ class AuraPlayerController(
         } else {
             exoPlayer.seekTo(0, 0L)
         }
+        exoPlayer.prepare()
         exoPlayer.play()
     }
 
@@ -184,8 +205,9 @@ class AuraPlayerController(
         } else if (exoPlayer.hasPreviousMediaItem()) {
             exoPlayer.seekToPreviousMediaItem()
         } else {
-            exoPlayer.seekTo(0L)
+            exoPlayer.seekTo(_queue.value.lastIndex, 0L)
         }
+        exoPlayer.prepare()
         exoPlayer.play()
     }
 
@@ -193,6 +215,7 @@ class AuraPlayerController(
         val q = _queue.value
         if (index in q.indices) {
             exoPlayer.seekTo(index, 0L)
+            exoPlayer.prepare()
             exoPlayer.play()
         }
     }
@@ -219,6 +242,25 @@ class AuraPlayerController(
         if (index < _currentIndex.value) {
             _currentIndex.value = (_currentIndex.value - 1).coerceAtLeast(0)
         }
+    }
+
+    fun removeTrackByIdFromQueue(trackId: String) {
+        val currentQ = _queue.value.toMutableList()
+        val idx = currentQ.indexOfFirst { it.id == trackId }
+        if (idx < 0) return
+        if (currentQ.size <= 1) {
+            exoPlayer.stop()
+            _queue.value = emptyList()
+            _currentTrack.value = null
+            _isPlaying.value = false
+            return
+        }
+        currentQ.removeAt(idx)
+        _queue.value = currentQ
+        exoPlayer.removeMediaItem(idx)
+        val newIdx = exoPlayer.currentMediaItemIndex.coerceIn(0, currentQ.lastIndex)
+        _currentIndex.value = newIdx
+        _currentTrack.value = currentQ[newIdx]
     }
 
     fun seekTo(ms: Long) {
@@ -340,7 +382,6 @@ class AuraPlayerController(
                 val dur = exoPlayer.duration
                 if (dur > 0) _durationMs.value = dur
 
-                // Smooth audio spectrum bars shaped by active EQ curve + BPM rhythm
                 val trackBpm = (_currentTrack.value?.bpm ?: 96).coerceIn(60, 160)
                 val phase = tick * (trackBpm / 60f) * 0.14f
                 val bars = List(16) { idx ->

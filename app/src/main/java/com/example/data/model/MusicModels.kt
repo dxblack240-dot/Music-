@@ -25,6 +25,12 @@ enum class RepeatMode {
     OFF, ALL, ONE
 }
 
+enum class ConnectionPreference(val label: String) {
+    AUTO("Otomatis"),
+    ONLINE("Online"),
+    OFFLINE("Offline")
+}
+
 enum class LibrarySortMode(val label: String) {
     RECENT("Terbaru"),
     TITLE("Judul A-Z"),
@@ -41,7 +47,8 @@ enum class EqualizerPreset(
     VOCAL("Vokal Jernih", listOf(-150, 100, 420, 350, 120)),
     ACOUSTIC("Akustik", listOf(220, 150, 120, 280, 300)),
     ELECTRONIC("Elektronik", listOf(450, 220, -100, 260, 420)),
-    LATE_NIGHT("Malam Tenang", listOf(200, 100, -120, 80, 160))
+    LATE_NIGHT("Malam Tenang", listOf(200, 100, -120, 80, 160)),
+    CUSTOM("Kustom", listOf(0, 0, 0, 0, 0))
 }
 
 data class SleepTimerOption(

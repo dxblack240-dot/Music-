@@ -24,12 +24,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,8 +52,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.audio.OnlineTrackResult
 import com.example.data.model.PlaylistWithTracks
 import com.example.data.model.TrackEntity
+import com.example.ui.components.ConnectionStatusPill
+import com.example.ui.components.OnlineTrackRow
 import com.example.ui.components.PlaylistArtwork
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
@@ -63,8 +69,10 @@ fun HomeTabScreen(
     playlists: List<PlaylistWithTracks>,
     currentTrack: TrackEntity?,
     isPlaying: Boolean,
+    isOnlineMode: Boolean,
     showLosslessBadges: Boolean,
     hasMiniPlayer: Boolean,
+    onToggleConnectionMode: () -> Unit,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onPlayList: (List<TrackEntity>, Boolean) -> Unit,
     onOpenPlaylist: (String) -> Unit,
@@ -87,7 +95,7 @@ fun HomeTabScreen(
         verticalArrangement = Arrangement.spacedBy(22.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Editorial iOS Header
+        // Editorial iOS Header with Live Online/Offline Status Pill
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -110,6 +118,11 @@ fun HomeTabScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    ConnectionStatusPill(
+                        isOnline = isOnlineMode,
+                        onClick = onToggleConnectionMode
+                    )
+
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -120,7 +133,7 @@ fun HomeTabScreen(
                             .testTag("home_import_btn")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -159,7 +172,7 @@ fun HomeTabScreen(
             }
         }
 
-        // Featured Hero Mix Card (iOS Apple Music Showcase Style)
+        // Featured Hero Mix Card
         if (heroPlaylist != null && heroPlaylist.tracks.isNotEmpty()) {
             item {
                 val heroLeadTrack = heroPlaylist.tracks.first()
@@ -204,7 +217,7 @@ fun HomeTabScreen(
                                         color = Color.White.copy(alpha = 0.16f)
                                     ) {
                                         Text(
-                                            text = "PILIHAN EDITOR",
+                                            text = "PILIHAN EDITOR • OFFLINE SIAP",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White,
                                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
@@ -274,7 +287,7 @@ fun HomeTabScreen(
             }
         }
 
-        // Baru Saja Diputar (Horizontal Square Cards)
+        // Baru Saja Diputar
         if (recentOrDefault.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -391,7 +404,7 @@ fun HomeTabScreen(
             }
         }
 
-        // Quick-Play Top Songs
+        // Quick-Play Songs
         item {
             Text(
                 text = "Lagu Pilihan Hari Ini",
@@ -418,13 +431,19 @@ fun HomeTabScreen(
 @Composable
 fun ExploreTabScreen(
     allTracks: List<TrackEntity>,
-    playlists: List<PlaylistWithTracks>,
+    onlineTrending: List<OnlineTrackResult>,
+    isLoadingTrending: Boolean,
+    isOnlineMode: Boolean,
+    resolvingOnlineId: String?,
+    downloadingOnlineId: String?,
     currentTrack: TrackEntity?,
     isPlaying: Boolean,
     showLosslessBadges: Boolean,
     hasMiniPlayer: Boolean,
+    onRefreshOnline: () -> Unit,
+    onPlayOnlineTrack: (OnlineTrackResult) -> Unit,
+    onDownloadOnlineTrack: (OnlineTrackResult) -> Unit,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
-    onOpenPlaylist: (String) -> Unit,
     onExploreGenre: (String) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
@@ -434,6 +453,10 @@ fun ExploreTabScreen(
         allTracks.groupBy { it.genre }.entries.map { (genre, list) ->
             Triple(genre, list.size, list.first())
         }
+    }
+
+    val offlineIds = remember(allTracks) {
+        allTracks.map { it.id }.toSet()
     }
 
     val rankedTracks = remember(allTracks) {
@@ -451,21 +474,35 @@ fun ExploreTabScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Column {
-                Text(
-                    text = "AURA SPATIAL",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Jelajah",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = if (isOnlineMode) "YOUTUBE & STREAMING ONLINE" else "KOLEKSI OFFLINE LOKAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Jelajah",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                if (isOnlineMode) {
+                    IconButton(
+                        onClick = onRefreshOnline,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Muat Ulang Trending Online")
+                    }
+                }
             }
         }
 
-        // Spatial Lossless Editorial Banner
+        // Spatial / Online-Offline Banner
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -489,12 +526,12 @@ fun ExploreTabScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isOnlineMode) MaterialTheme.colorScheme.primary else Color(0xFFFF9F0A),
                         modifier = Modifier.size(54.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Filled.GraphicEq,
+                                imageVector = if (isOnlineMode) Icons.Filled.GraphicEq else Icons.Filled.CloudOff,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(28.dp)
@@ -504,11 +541,15 @@ fun ExploreTabScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Audio Lossless & Equalizer Studio",
+                            text = if (isOnlineMode) "Streaming YouTube & Audio HD" else "Mode Offline Aktif",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Nikmati suara jernih 24-bit dengan kontrol EQ 5-band langsung di Android.",
+                            text = if (isOnlineMode) {
+                                "Putar lagu online berbasis YouTube & streaming langsung, atau unduh ke penyimpanan offline."
+                            } else {
+                                "Memutar koleksi lokal, audio impor dari penyimpanan perangkat, dan lagu unduhan Anda tanpa internet."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -517,11 +558,74 @@ fun ExploreTabScreen(
             }
         }
 
+        // Online Trending Section (when Online)
+        if (isOnlineMode) {
+            item {
+                Text("Populer di YouTube & Streaming", style = MaterialTheme.typography.titleLarge)
+            }
+
+            if (isLoadingTrending && onlineTrending.isEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            "Memuat musik trending online...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else if (onlineTrending.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Gagal memuat trending. Ketuk segarkan atau cari langsung di tab Cari.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = onRefreshOnline) {
+                                Icon(Icons.Filled.Refresh, contentDescription = "Muat Ulang")
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(onlineTrending.take(10), key = { "online_trend_${it.id}" }) { candidate ->
+                    val offlineId = "offline_${candidate.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
+                    OnlineTrackRow(
+                        track = candidate,
+                        isResolving = resolvingOnlineId == candidate.id,
+                        isDownloading = downloadingOnlineId == candidate.id,
+                        isAlreadyOffline = offlineId in offlineIds,
+                        onPlay = { onPlayOnlineTrack(candidate) },
+                        onDownloadOffline = { onDownloadOnlineTrack(candidate) }
+                    )
+                }
+            }
+        }
+
         // Moods & Genres Cards
         if (genres.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Suasana & Genre", style = MaterialTheme.typography.titleLarge)
+                    Text("Suasana & Genre Lokal", style = MaterialTheme.typography.titleLarge)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(genres, key = { it.first }) { (genre, count, sampleTrack) ->
                             val tint = Color(sampleTrack.dominantColorArgb)
@@ -565,9 +669,9 @@ fun ExploreTabScreen(
             }
         }
 
-        // Tangga Lagu Aura
+        // Tangga Lagu Aura (Local)
         item {
-            Text("Tangga Lagu Aura", style = MaterialTheme.typography.titleLarge)
+            Text("Tangga Lagu Pustaka Anda", style = MaterialTheme.typography.titleLarge)
         }
 
         itemsIndexed(rankedTracks, key = { _, t -> "chart_${t.id}" }) { idx, track ->

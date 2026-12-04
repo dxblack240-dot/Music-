@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.example.data.model.LyricLine
 import com.example.data.model.LyricsCodec
@@ -19,26 +20,104 @@ import java.util.UUID
 
 object AudioMetadataImporter {
 
+    suspend fun importFolderTree(
+        context: Context,
+        treeUri: Uri
+    ): List<TrackEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val audioUris = mutableListOf<Uri>()
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        collectAudioUrisRecursive(context, treeUri, rootDocId, audioUris, maxDepth = 2, currentDepth = 0)
+        importAudioUris(context, audioUris.take(60), takePersistablePermission = false)
+    }
+
+    private fun collectAudioUrisRecursive(
+        context: Context,
+        treeUri: Uri,
+        parentDocId: String,
+        out: MutableList<Uri>,
+        maxDepth: Int,
+        currentDepth: Int
+    ) {
+        if (currentDepth > maxDepth || out.size >= 60) return
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        )
+        runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                while (cursor.moveToNext() && out.size < 60) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) ?: "" else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
+
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        collectAudioUrisRecursive(context, treeUri, docId, out, maxDepth, currentDepth + 1)
+                    } else if (
+                        mime.startsWith("audio/") ||
+                        name.endsWith(".mp3", true) ||
+                        name.endsWith(".flac", true) ||
+                        name.endsWith(".wav", true) ||
+                        name.endsWith(".m4a", true) ||
+                        name.endsWith(".ogg", true) ||
+                        name.endsWith(".aac", true)
+                    ) {
+                        out.add(DocumentsContract.buildDocumentUriUsingTree(treeUri, docId))
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun importAudioUris(
         context: Context,
         uris: List<Uri>,
         takePersistablePermission: Boolean
     ): List<TrackEntity> = withContext(Dispatchers.IO) {
         val artDir = File(context.filesDir, "track_artworks").apply { mkdirs() }
+        val localAudioDir = File(context.filesDir, "imported_audio").apply { mkdirs() }
         val result = mutableListOf<TrackEntity>()
 
         for (uri in uris) {
+            var persistedOk = false
             if (takePersistablePermission) {
-                runCatching {
+                persistedOk = runCatching {
                     context.contentResolver.takePersistableUriPermission(
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
-                }
+                    true
+                }.getOrDefault(false)
             }
 
             val id = UUID.randomUUID().toString()
             val fileName = resolveFileName(context, uri)
+            val ext = fileName.substringAfterLast('.', "mp3").lowercase()
+
+            // If URI permission isn't persistable (e.g. ACTION_VIEW or transient provider), copy locally so offline playback never breaks
+            val playableUri: Uri = if (!persistedOk && uri.scheme == "content") {
+                val destFile = File(localAudioDir, "local_${id}.$ext")
+                val copied = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { ins ->
+                        FileOutputStream(destFile).use { fos -> ins.copyTo(fos, 32 * 1024) }
+                    }
+                    destFile.exists() && destFile.length() > 0L
+                }.getOrDefault(false)
+                if (copied) Uri.fromFile(destFile) else uri
+            } else {
+                uri
+            }
+
             val retriever = MediaMetadataRetriever()
             var title = fileName.substringBeforeLast('.').ifBlank { "Lagu Lokal" }
             var artist = "Artis Tidak Diketahui"
@@ -51,7 +130,7 @@ object AudioMetadataImporter {
             var secondaryColor = 0xFF282046L
 
             runCatching {
-                retriever.setDataSource(context, uri)
+                retriever.setDataSource(context, playableUri)
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
                     ?.takeIf { it.isNotBlank() }?.let { title = it.trim() }
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
@@ -65,11 +144,11 @@ object AudioMetadataImporter {
 
                 val bitrateKbps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
                     ?.toIntOrNull()?.div(1000)
-                val ext = fileName.substringAfterLast('.', "").uppercase()
+                val upperExt = ext.uppercase()
                 qualityLabel = when {
-                    ext in listOf("FLAC", "WAV", "ALAC", "AIFF") -> "Hi-Res Lossless • $ext"
-                    bitrateKbps != null && bitrateKbps > 0 -> "${ext.ifBlank { "Audio" }} • $bitrateKbps kbps"
-                    else -> ext.ifBlank { "Audio Lokal" }
+                    upperExt in listOf("FLAC", "WAV", "ALAC", "AIFF") -> "Hi-Res Lossless • $upperExt"
+                    bitrateKbps != null && bitrateKbps > 0 -> "$upperExt • $bitrateKbps kbps"
+                    else -> upperExt.ifBlank { "Audio Lokal" }
                 }
 
                 val embedded = retriever.embeddedPicture
@@ -93,7 +172,7 @@ object AudioMetadataImporter {
             val defaultLyrics = LyricsCodec.encode(
                 listOf(
                     LyricLine(0L, "♫ $title — $artist"),
-                    LyricLine((durationMs * 0.25).toLong(), "Menikmati audio dari pustaka lokal Anda"),
+                    LyricLine((durationMs * 0.25).toLong(), "Memutar offline dari penyimpanan lokal"),
                     LyricLine((durationMs * 0.6).toLong(), "$album • $qualityLabel")
                 )
             )
@@ -106,7 +185,7 @@ object AudioMetadataImporter {
                     album = album,
                     genre = genre,
                     durationMs = durationMs,
-                    uriString = uri.toString(),
+                    uriString = playableUri.toString(),
                     artworkResName = if (artworkUriString == null) "img_album_midnight_1796403661481" else null,
                     artworkUriString = artworkUriString,
                     audioQualityLabel = qualityLabel,
@@ -116,7 +195,9 @@ object AudioMetadataImporter {
                     lyricsJson = defaultLyrics,
                     dominantColorArgb = dominantColor,
                     secondaryColorArgb = secondaryColor,
-                    isCurated = false
+                    isCurated = false,
+                    sourceType = "LOCAL",
+                    isOfflineAvailable = true
                 )
             )
         }
