@@ -104,7 +104,7 @@ fun HomeTabScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = Formatters.greetingForHour(),
+                        text = "Aura Music • ${Formatters.greetingForHour()}",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
