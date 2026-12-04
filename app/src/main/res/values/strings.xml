@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Aura Music</string>
+    <string name="tab_home">Beranda</string>
+    <string name="tab_explore">Jelajah</string>
+    <string name="tab_library">Pustaka</string>
+    <string name="tab_search">Cari</string>
+    <string name="action_import_music">Impor Musik</string>
+    <string name="action_play_all">Putar Semua</string>
+    <string name="action_shuffle">Acak</string>
+    <string name="now_playing_artwork">Sampul</string>
+    <string name="now_playing_lyrics">Lirik</string>
+    <string name="now_playing_queue">Antrean</string>
+</resources>

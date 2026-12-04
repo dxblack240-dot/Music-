@@ -1,0 +1,8 @@
+{
+  "name": "Aura Music",
+  "description": "Pemutar musik modern bergaya iPhone (iOS) yang elegan dan optimal di Android dengan ExoPlayer, Equalizer 5-band, lirik tersinkronisasi, dan pustaka lokal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
